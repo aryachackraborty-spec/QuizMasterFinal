@@ -132,6 +132,7 @@ export function subscribeToRoomMultiplayer(
 
   let latestRoomDoc: any = null;
   let latestPlayersList: Player[] = [];
+  let closed = false;
 
   const triggerUpdate = () => {
     if (!latestRoomDoc) return;
@@ -164,7 +165,26 @@ export function subscribeToRoomMultiplayer(
     onError(err);
   });
 
+  const pollRoomFromServer = async () => {
+    if (closed) return;
+    try {
+      const response = await fetch(`/api/rooms/${roomCode}`);
+      if (!response.ok) return;
+      const data = await response.json();
+      if (data.success && data.room) {
+        onUpdate(data.room as Room);
+      }
+    } catch (err) {
+      onError(err instanceof Error ? err : new Error(String(err)));
+    }
+  };
+
+  const pollHandle = window.setInterval(pollRoomFromServer, 1000);
+  window.setTimeout(pollRoomFromServer, 250);
+
   return () => {
+    closed = true;
+    window.clearInterval(pollHandle);
     unsubRoom();
     unsubPlayers();
   };
@@ -211,6 +231,12 @@ export async function submitMultiplayerReactionBurst(roomCode: string, emoji: st
     timestamp: Date.now()
   };
   try {
+    await fetch(`/api/rooms/${roomCode}/reaction`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ emoji, userId, username }),
+    });
+
     // Read current reactions, limit and append
     const snap = await getDoc(roomRef);
     if (snap.exists()) {

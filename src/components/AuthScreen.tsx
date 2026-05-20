@@ -16,6 +16,36 @@ interface AuthScreenProps {
 }
 
 const AVAILABLE_AVATARS = ["⚡", "👑", "🦊", "👽", "🚀", "🐼", "🦄", "🛡️", "🎮", "🥋", "💀", "🧬", "🧪", "🍕", "🧙‍♂️", "🤖"];
+const LOCAL_AUTH_KEY = "quizmaster_local_accounts";
+
+type LocalAccount = {
+  email: string;
+  password: string;
+  username: string;
+  avatar: string;
+};
+
+const getLocalAccounts = (): Record<string, LocalAccount> => {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_AUTH_KEY) || "{}");
+  } catch {
+    return {};
+  }
+};
+
+const saveLocalAccount = (account: LocalAccount) => {
+  const accounts = getLocalAccounts();
+  accounts[account.email.toLowerCase()] = account;
+  localStorage.setItem(LOCAL_AUTH_KEY, JSON.stringify(accounts));
+};
+
+const isFirebaseSetupError = (err: any) => [
+  "auth/operation-not-allowed",
+  "auth/network-request-failed",
+  "auth/api-key-not-valid.-please-pass-a-valid-api-key.",
+  "auth/unauthorized-domain",
+  "auth/configuration-not-found",
+].includes(err?.code);
 
 export default function AuthScreen({ onSuccess, onBack }: AuthScreenProps) {
   const [activeTab, setActiveTab] = useState<"login" | "signup">("login");
@@ -65,6 +95,13 @@ export default function AuthScreen({ onSuccess, onBack }: AuthScreenProps) {
         } catch (signupErr: any) {
           if (signupErr.code === "auth/operation-not-allowed") {
             console.warn("Firebase Email/Password Auth is disabled on this project. Diverting seamlessly to Local Sandbox mode.");
+            saveLocalAccount({ email: email.trim(), password, username: targetUsername, avatar: selectedAvatar });
+            setLoading(false);
+            onSuccess(targetUsername, selectedAvatar, true);
+            return;
+          }
+          if (isFirebaseSetupError(signupErr)) {
+            saveLocalAccount({ email: email.trim(), password, username: targetUsername, avatar: selectedAvatar });
             setLoading(false);
             onSuccess(targetUsername, selectedAvatar, true);
             return;
@@ -81,11 +118,24 @@ export default function AuthScreen({ onSuccess, onBack }: AuthScreenProps) {
           setLoading(false);
           onSuccess(profile.username, profile.avatar);
         } catch (loginErr: any) {
+          const localAccount = getLocalAccounts()[email.trim().toLowerCase()];
+          if (localAccount && localAccount.password === password) {
+            setLoading(false);
+            onSuccess(localAccount.username, localAccount.avatar, true);
+            return;
+          }
           if (loginErr.code === "auth/operation-not-allowed") {
             console.warn("Firebase Email/Password login is disabled on this project. Diverting to Local Sandbox mode.");
             const tempUser = email.split("@")[0] || "Contender";
             setLoading(false);
             onSuccess(tempUser, "⚡", true);
+            return;
+          }
+          if (isFirebaseSetupError(loginErr)) {
+            const tempUser = email.split("@")[0] || "Contender";
+            saveLocalAccount({ email: email.trim(), password, username: tempUser, avatar: selectedAvatar });
+            setLoading(false);
+            onSuccess(tempUser, selectedAvatar, true);
             return;
           }
           throw loginErr;
@@ -123,7 +173,10 @@ export default function AuthScreen({ onSuccess, onBack }: AuthScreenProps) {
     } catch (err: any) {
       setLoading(false);
       console.error("Google authentication failed: ", err);
-      if (err.code === "auth/operation-not-allowed") {
+      if (isFirebaseSetupError(err)) {
+        const fallbackName = username.trim() || "Google Player";
+        onSuccess(fallbackName, "👑", true);
+      } else if (err.code === "auth/operation-not-allowed") {
         setIsOperationNotAllowed(true);
         setErrorMsg("Google Sign-In is not enabled on your Firebase project.");
       } else if (err.code === "auth/popup-blocked") {

@@ -49,7 +49,12 @@ export default function DashboardScreen({ username, avatar, onNavigateCreate, on
   // Subscribe to raw profile data and retrieve global rankings from Firestore
   useEffect(() => {
     const uid = auth.currentUser?.uid;
-    if (!uid) return;
+    if (!uid) {
+      setStats((current) => ({ ...current, username, avatar }));
+      setLeaderboard([{ ...INITIAL_STATS, username, avatar }]);
+      setLoadingLB(false);
+      return;
+    }
 
     // Listen to their active user stats profile
     const unsub = onSnapshot(doc(db, "users", uid), (snap) => {
